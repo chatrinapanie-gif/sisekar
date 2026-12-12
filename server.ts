@@ -1289,7 +1289,7 @@ app.post('/api/patient-pins/validate', async (req: Request, res: Response) => {
           method: 'GET',
           headers: { Accept: 'application/json' },
         },
-        4000
+        10000
       );
 
       if (sheetRes.ok) {
@@ -1306,7 +1306,7 @@ app.post('/api/patient-pins/validate', async (req: Request, res: Response) => {
                 headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                 body: JSON.stringify({ action: 'validate_pin', pin: cleanPin }),
               },
-              4000
+              10000
             );
             if (postRes.ok) {
               const postText = await postRes.text();
@@ -1357,32 +1357,43 @@ app.post('/api/patient-pins/validate', async (req: Request, res: Response) => {
           }
 
           if (!sheetData.valid) {
-            return res.status(sheetData.status === 'not_found' ? 404 : 403).json({
-              valid: false,
-              status: sheetData.status || 'not_found',
-              usedAt: sheetData.usedAt,
-              message: sheetData.message || 'PIN tidak dapat digunakan.',
-            });
-          }
-
-          return res.json({
-            valid: true,
-            status: 'active',
-            registeredPatientName: regName || undefined,
-            registeredService: regSvc || undefined,
-            registeredRoom: regRoom || undefined,
-            message: sheetData.message || 'PIN valid dari Google Sheet RSUD Aeramo.',
-            token: {
-              id: 'pin_' + cleanPin,
-              pin: cleanPin,
+            if (sheetData.status === 'not_found') {
+              const isSystemPreset = SYSTEM_DEFAULT_PINS.some(p => p.pin === cleanPin);
+              if (!isSystemPreset) {
+                return res.status(404).json({
+                  valid: false,
+                  status: 'not_found',
+                  message: sheetData.message || 'PIN tidak ditemukan di Google Sheet.',
+                });
+              }
+            } else {
+              return res.status(403).json({
+                valid: false,
+                status: sheetData.status || 'revoked',
+                usedAt: sheetData.usedAt,
+                message: sheetData.message || 'PIN tidak dapat digunakan.',
+              });
+            }
+          } else {
+            return res.json({
+              valid: true,
               status: 'active',
               registeredPatientName: regName || undefined,
               registeredService: regSvc || undefined,
               registeredRoom: regRoom || undefined,
-              createdAt: sheetData.createdAt || new Date().toISOString(),
-              label: regName ? `Pasien: ${regName}` : undefined,
-            },
-          });
+              message: sheetData.message || 'PIN valid dari Google Sheet RSUD Aeramo.',
+              token: {
+                id: 'pin_' + cleanPin,
+                pin: cleanPin,
+                status: 'active',
+                registeredPatientName: regName || undefined,
+                registeredService: regSvc || undefined,
+                registeredRoom: regRoom || undefined,
+                createdAt: sheetData.createdAt || new Date().toISOString(),
+                label: regName ? `Pasien: ${regName}` : undefined,
+              },
+            });
+          }
         }
       }
     } catch (err) {

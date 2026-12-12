@@ -1,5 +1,22 @@
 [
   {
+    "id": "pin_sheet_1797088714986",
+    "pin": "114096",
+    "status": "used",
+    "createdAt": "2026-12-12T15:18:34.986Z",
+    "registeredPatientName": "E1:ueeddS7FH1D1IrwkJLLtxXiqzw==",
+    "registeredService": "IGD (Instalasi Gawat Darurat)",
+    "registeredRoom": "Mawar",
+    "label": "Pasien: E1:ueeddS7FH1D1IrwkJLLtxXiqzw==",
+    "usedAt": "2026-12-12T15:22:21.902Z",
+    "usedBy": {
+      "submissionId": "ARM-915837-VQ5",
+      "namaPasien": "(Anonim)",
+      "jenisLayanan": "IGD (Instalasi Gawat Darurat)",
+      "ikmScore": 41.75
+    }
+  },
+  {
     "id": "pin_999123",
     "pin": "999123",
     "status": "used",

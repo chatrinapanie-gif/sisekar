@@ -8,8 +8,8 @@
  * 5. Pembuatan token PIN acak dengan CSPRNG Web Crypto
  */
 
-const APPS_SCRIPT_URL_REGEX =
-  /^https:\/\/script\.google\.com\/macros\/(?:u\/\d+\/)?s\/[A-Za-z0-9_-]{10,220}\/exec$/;
+const APPS_SCRIPT_PATH_REGEX =
+  /^\/macros\/(?:u\/\d+\/)?s\/[A-Za-z0-9_-]{10,220}\/exec$/;
 
 /**
  * Validasi ketat URL Web App Google Apps Script resmi
@@ -28,7 +28,7 @@ export function isValidAppsScriptWebAppUrl(rawUrl: string): boolean {
       !parsed.username &&
       !parsed.password &&
       !parsed.port &&
-      APPS_SCRIPT_URL_REGEX.test(parsed.pathname)
+      APPS_SCRIPT_PATH_REGEX.test(parsed.pathname)
     );
   } catch {
     return false;

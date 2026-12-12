@@ -309,44 +309,96 @@ export async function validatePatientPin(pin: string): Promise<{
     console.warn('Network error while validating PIN on server, attempting direct Apps Script check:', err);
   }
 
-  // 2. Direct Apps Script check jika server offline tapi user terkoneksi internet
+  // 2. Direct Apps Script check jika server offline / static hosting (Cloudflare Pages)
   const cfg = loadAppConfig();
   if (cfg.appsScriptUrl && isValidAppsScriptWebAppUrl(cfg.appsScriptUrl)) {
-    try {
-      const directUrl = `${cfg.appsScriptUrl}?action=validate_pin&pin=${encodeURIComponent(cleanPin)}`;
-      const directRes = await fetch(directUrl);
-      if (directRes.ok) {
-        const directData = await directRes.json();
-        if (directData && typeof directData.valid === 'boolean') {
-          if (directData.valid) {
-            const regName = directData.registeredPatientName || directData.patientName || directData.token?.registeredPatientName || directData.token?.patientName || '';
-            const regSvc = directData.registeredService || directData.service || directData.token?.registeredService || directData.token?.service || 'Rawat Inap';
-            const regRoom = directData.registeredRoom || directData.room || directData.token?.registeredRoom || directData.token?.room || '';
+    const parseAppsScriptPinResponse = (directData: any) => {
+      if (!directData || typeof directData.valid !== 'boolean') return null;
 
-            const token: PatientPinToken = {
-              id: directData.token?.id || ('pin_' + cleanPin),
-              pin: cleanPin,
-              status: 'active',
-              registeredPatientName: regName || undefined,
-              registeredService: regSvc || undefined,
-              registeredRoom: regRoom || undefined,
-              createdAt: directData.token?.createdAt || directData.createdAt || new Date().toISOString(),
-              label: directData.token?.label || directData.label || (regName ? `Pasien: ${regName}` : undefined),
-            };
-            return {
-              valid: true,
-              status: 'active',
-              token,
-              message: directData.message || 'PIN valid dari Google Sheet!'
-            };
-          } else {
-            return {
-              valid: false,
-              status: directData.status || 'not_found',
-              token: directData.token,
-              message: directData.message || 'PIN tidak dapat digunakan.'
-            };
+      if (directData.valid) {
+        const regName = directData.registeredPatientName || directData.patientName || directData.token?.registeredPatientName || directData.token?.patientName || '';
+        const regSvc = directData.registeredService || directData.service || directData.token?.registeredService || directData.token?.service || 'Rawat Inap';
+        const regRoom = directData.registeredRoom || directData.room || directData.token?.registeredRoom || directData.token?.room || '';
+
+        const token: PatientPinToken = {
+          id: directData.token?.id || ('pin_' + cleanPin),
+          pin: cleanPin,
+          status: 'active',
+          registeredPatientName: regName || undefined,
+          registeredService: regSvc || undefined,
+          registeredRoom: regRoom || undefined,
+          createdAt: directData.token?.createdAt || directData.createdAt || new Date().toISOString(),
+          label: directData.token?.label || directData.label || (regName ? `Pasien: ${regName}` : undefined),
+        };
+        return {
+          valid: true,
+          status: 'active' as const,
+          token,
+          message: directData.message || 'PIN valid dari Google Sheet!'
+        };
+      }
+
+      if (directData.status && directData.status !== 'not_found') {
+        return {
+          valid: false,
+          status: directData.status,
+          token: directData.token,
+          message: directData.message || 'PIN tidak dapat digunakan.'
+        };
+      }
+
+      return null;
+    };
+
+    let gotValidJsonFromGet = false;
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 12000);
+      try {
+        const sep = cfg.appsScriptUrl.includes('?') ? '&' : '?';
+        const directUrl = `${cfg.appsScriptUrl}${sep}action=validate_pin&pin=${encodeURIComponent(cleanPin)}&_t=${Date.now()}`;
+        const directRes = await fetch(directUrl, {
+          method: 'GET',
+          redirect: 'follow',
+          signal: controller.signal,
+        });
+        if (directRes.ok) {
+          const rawText = await directRes.text();
+          let directData: any = null;
+          try {
+            directData = JSON.parse(rawText);
+          } catch {
+            // Fallback ke POST jika respons GET bukan JSON
           }
+          if (directData && typeof directData.valid === 'boolean') {
+            gotValidJsonFromGet = true;
+            const parsed = parseAppsScriptPinResponse(directData);
+            if (parsed) return parsed;
+          }
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+
+      if (!gotValidJsonFromGet) {
+        // Fallback POST ke Apps Script (text/plain agar bebas CORS preflight)
+        const postController = new AbortController();
+        const postTimer = setTimeout(() => postController.abort(), 12000);
+        try {
+          const postRes = await fetch(cfg.appsScriptUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action: 'validate_pin', pin: cleanPin }),
+            redirect: 'follow',
+            signal: postController.signal,
+          });
+          if (postRes.ok) {
+            const postData = await postRes.json().catch(() => null);
+            const parsedPost = parseAppsScriptPinResponse(postData);
+            if (parsedPost) return parsedPost;
+          }
+        } finally {
+          clearTimeout(postTimer);
         }
       }
     } catch (directErr) {

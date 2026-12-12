@@ -237,15 +237,34 @@ export const WelcomeSplash: React.FC<WelcomeSplashProps> = ({
       aria-label="Halaman Pembuka RSUD Aeramo"
       className="relative min-h-screen w-full overflow-hidden bg-slate-950 text-white flex flex-col justify-between select-none"
     >
-      {/* Gambar Latar Suasana Kunjungan RSUD Aeramo */}
-      <div className="absolute inset-0 z-0">
+      {/* Latar Ambient Lembut untuk Layar HP (< md) agar menyatu alami tanpa tepi hitam */}
+      <div className="absolute inset-0 z-0 md:hidden">
+        {!imageFailed ? (
+          <img
+            src="/assets/aistudio/Kunjungan_Ramai_di_RSUD_Aeramo_3351459c.png"
+            alt=""
+            aria-hidden="true"
+            referrerPolicy="no-referrer"
+            className="h-full w-full object-cover object-center blur-2xl scale-110 opacity-45"
+          />
+        ) : (
+          <div className="h-full w-full bg-gradient-to-br from-sky-900 via-blue-950 to-slate-950" />
+        )}
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-b from-slate-950/75 via-slate-950/55 to-slate-950/95"
+        />
+      </div>
+
+      {/* Gambar Latar Full-Bleed untuk Tablet & Laptop (md+) */}
+      <div className="hidden md:block md:absolute md:inset-0 md:z-0">
         {!imageFailed ? (
           <img
             src="/assets/aistudio/Kunjungan_Ramai_di_RSUD_Aeramo_3351459c.png"
             alt="Suasana Kunjungan Ramai di RSUD Aeramo Kabupaten Nagekeo"
             referrerPolicy="no-referrer"
             onError={() => setImageFailed(true)}
-            className="h-full w-full object-cover object-center sm:object-[center_35%]"
+            className="h-full w-full object-cover object-[center_28%]"
           />
         ) : (
           <div className="h-full w-full bg-gradient-to-br from-sky-900 via-blue-950 to-slate-950" />
@@ -262,9 +281,9 @@ export const WelcomeSplash: React.FC<WelcomeSplashProps> = ({
       <WindLeavesCanvas />
 
       {/* Top Bar Minimalis */}
-      <header className="relative z-30 w-full max-w-6xl mx-auto px-4 sm:px-8 pt-5 sm:pt-7 flex items-center justify-between gap-4">
+      <header className="relative z-30 w-full max-w-6xl mx-auto px-4 sm:px-8 pt-4 sm:pt-7 pb-2 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-11 h-11 rounded-2xl bg-white/95 backdrop-blur-md p-1.5 flex items-center justify-center shadow-lg shrink-0">
+          <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-white/95 backdrop-blur-md p-1.5 flex items-center justify-center shadow-lg shrink-0">
             <NagekeoLogo className="w-full h-full object-contain" />
           </div>
           <div className="min-w-0">
@@ -282,14 +301,35 @@ export const WelcomeSplash: React.FC<WelcomeSplashProps> = ({
         </div>
       </header>
 
+      {/* Tampilan Gambar Utuh Responsif di Layar HP (< md) agar sama lengkapnya dengan Laptop */}
+      <div className="relative z-10 w-full px-4 my-auto py-2 md:hidden">
+        <div className="relative w-full aspect-[4/3] rounded-2xl overflow-hidden shadow-2xl ring-1 ring-white/20 bg-slate-900">
+          {!imageFailed ? (
+            <img
+              src="/assets/aistudio/Kunjungan_Ramai_di_RSUD_Aeramo_3351459c.png"
+              alt="Suasana Kunjungan Ramai di RSUD Aeramo Kabupaten Nagekeo"
+              referrerPolicy="no-referrer"
+              onError={() => setImageFailed(true)}
+              className="h-full w-full object-cover object-center"
+            />
+          ) : (
+            <div className="h-full w-full bg-gradient-to-br from-sky-900 via-blue-950 to-slate-950" />
+          )}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-slate-950/60 to-transparent"
+          />
+        </div>
+      </div>
+
       {/* Area Utama & Tombol Aksi di Zona Jangkauan Jempol */}
-      <main className="relative z-30 w-full max-w-6xl mx-auto px-4 sm:px-8 pb-8 sm:pb-12 pt-24 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
-        <div className="max-w-xl space-y-3 sm:space-y-4">
+      <main className="relative z-30 w-full max-w-6xl mx-auto px-4 sm:px-8 pb-6 sm:pb-12 pt-3 md:pt-24 flex flex-col lg:flex-row lg:items-end justify-between gap-5 sm:gap-6">
+        <div className="max-w-xl space-y-2.5 sm:space-y-4">
           <p className="text-xs sm:text-sm font-semibold tracking-wide text-emerald-300">
             SISEKAR · Survei Kepuasan Pasien &amp; Keluarga
           </p>
 
-          <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight leading-tight text-white text-balance drop-shadow-sm">
+          <h1 className="text-2xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight leading-tight text-white text-balance drop-shadow-sm">
             Selamat Datang di RSUD Aeramo
           </h1>
 

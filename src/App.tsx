@@ -5,6 +5,7 @@ import { SurveyForm } from './components/SurveyForm';
 import { PatientGuideView } from './components/PatientGuideView';
 import { ThankYouLockedView } from './components/ThankYouLockedView';
 import { PatientPinGate } from './components/PatientPinGate';
+import { WelcomeSplash } from './components/WelcomeSplash';
 import { RoseWatermarkBackground } from './components/RoseWatermark';
 import { 
   loadAppConfig, 
@@ -37,6 +38,9 @@ export default function App() {
   const [verifiedPatientPin, setVerifiedPatientPin] = useState<string | null>(() => getActiveSessionPatientPin());
   const [verifiedPatientToken, setVerifiedPatientToken] = useState<PatientPinToken | null>(null);
   const [initialUrlPin, setInitialUrlPin] = useState<string>('');
+  const [showWelcome, setShowWelcome] = useState<boolean>(
+    () => !getOneTimeLock() && !getActiveSessionPatientPin()
+  );
 
   // Sinkronisasi otomatis konfigurasi dari server & deteksi parameter link pasien (?pin=...)
   useEffect(() => {
@@ -176,6 +180,25 @@ export default function App() {
     showToast('success', 'Silakan masukkan PIN akses pasien baru.');
   };
 
+  if (showWelcome) {
+    const welcomeCtaLabel = oneTimeLock
+      ? 'Lihat Tanda Terima Survei'
+      : verifiedPatientPin
+        ? 'Lanjutkan ke Formulir Survei'
+        : config.requirePatientPin
+          ? 'Masuk ke Verifikasi PIN'
+          : 'Mulai Pengisian Survei';
+
+    return (
+      <WelcomeSplash
+        onContinue={() => setShowWelcome(false)}
+        requirePin={config.requirePatientPin}
+        hasPrefilledPin={!!initialUrlPin}
+        ctaLabel={welcomeCtaLabel}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col relative">
       
@@ -189,6 +212,7 @@ export default function App() {
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         isDeviceLocked={!!oneTimeLock}
+        onBackToWelcome={() => setShowWelcome(true)}
       />
 
       {/* Floating Toast Notification */}
@@ -222,6 +246,7 @@ export default function App() {
           <PatientPinGate
             onPinVerified={handlePinVerified}
             initialPinFromUrl={initialUrlPin}
+            onBackToWelcome={() => setShowWelcome(true)}
           />
         ) : activeTab === 'survey' ? (
           /* FORMULIR SURVEI RESMI DOKUMEN RSUD AERAMO */

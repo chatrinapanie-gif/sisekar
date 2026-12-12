@@ -4,7 +4,7 @@ import {
   WifiOff, 
   HelpCircle, 
   FileText,
-  Heart
+  Home
 } from 'lucide-react';
 import { NagekeoLogo } from './NagekeoLogo';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -16,6 +16,7 @@ interface HeaderProps {
   activeTab: 'survey' | 'guide';
   setActiveTab: (tab: 'survey' | 'guide') => void;
   isDeviceLocked?: boolean;
+  onBackToWelcome?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -23,9 +24,14 @@ export const Header: React.FC<HeaderProps> = ({
   activeTab,
   setActiveTab,
   isDeviceLocked,
+  onBackToWelcome,
 }) => {
   const handleLogoClick = () => {
-    setActiveTab('survey');
+    if (onBackToWelcome) {
+      onBackToWelcome();
+    } else {
+      setActiveTab('survey');
+    }
   };
   return (
     <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-xs transition-all print:hidden">
@@ -82,12 +88,25 @@ export const Header: React.FC<HeaderProps> = ({
 
         </div>
 
-        {/* Navigation Tabs Bar — HANYA Form Survei & Panduan Pengisian */}
-        <div className="flex items-center space-x-2 border-t border-slate-100 py-1.5">
+        {/* Navigation Tabs Bar — Laman Utama, Form Survei & Panduan Pengisian */}
+        <div className="flex items-center space-x-2 border-t border-slate-100 py-1.5 overflow-x-auto no-scrollbar">
+          {onBackToWelcome && (
+            <button
+              type="button"
+              onClick={onBackToWelcome}
+              id="nav-tab-welcome"
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold text-slate-600 hover:text-blue-900 hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
+              title="Kembali ke laman depan"
+            >
+              <Home className="w-4 h-4 text-slate-500" />
+              <span>Laman Utama</span>
+            </button>
+          )}
+
           <button
             onClick={() => setActiveTab('survey')}
             id="nav-tab-survey"
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-colors ${
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0 ${
               activeTab === 'survey'
                 ? 'bg-blue-800 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
@@ -101,13 +120,13 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               onClick={() => setActiveTab('guide')}
               id="nav-tab-guide"
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-colors ${
+              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0 ${
                 activeTab === 'guide'
                   ? 'bg-blue-800 text-white shadow-xs'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
               }`}
             >
-              <HelpCircle className="w-4 h-4 text-blue-700" />
+              <HelpCircle className={`w-4 h-4 ${activeTab === 'guide' ? 'text-white' : 'text-blue-700'}`} />
               <span>Panduan Pengisian</span>
             </button>
           )}

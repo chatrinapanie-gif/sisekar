@@ -5,13 +5,14 @@ import { usePWAInstall } from '../hooks/usePWAInstall';
 export const PWAInstallButton: React.FC = () => {
   const { isInstallable, isInstalled, isIOS, isAndroid, install } = usePWAInstall();
   const [showGuideModal, setShowGuideModal] = useState(false);
+  const [bannerDismissed, setBannerDismissed] = useState(false);
 
   // Jika sudah terpasang di Android / desktop standalone
   if (isInstalled) {
     return (
       <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-medium border border-emerald-200">
         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-        <span>Terpasang di Perangkat</span>
+        <span>Aplikasi Terpasang</span>
       </div>
     );
   }
@@ -22,23 +23,57 @@ export const PWAInstallButton: React.FC = () => {
         <button
           onClick={install}
           id="btn-install-pwa"
-          className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 active:scale-95 text-white text-xs sm:text-sm font-medium shadow-sm transition-all"
-          title="Pasang aplikasi SISEKAR di layar utama Android"
+          className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 active:scale-95 text-white text-xs sm:text-sm font-semibold shadow-sm transition-all"
+          title="Pasang aplikasi SISEKAR di HP Android"
         >
           <Smartphone className="w-4 h-4" />
-          <span>Pasang di HP Android</span>
+          <span>{isAndroid ? 'Install App Android' : 'Pasang Aplikasi'}</span>
         </button>
       ) : (
         <button
           onClick={() => setShowGuideModal(true)}
           id="btn-guide-install"
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 text-xs font-medium border border-teal-200 transition-colors"
-          title="Petunjuk pasang di Android"
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 text-xs font-semibold border border-teal-200 transition-colors"
+          title="Petunjuk pasang versi Aplikasi Android"
         >
           <Download className="w-3.5 h-3.5 text-teal-600" />
-          <span className="hidden xs:inline">Pasang di Android</span>
-          <span className="xs:hidden">Pasang App</span>
+          <span className="hidden xs:inline">Versi Android App</span>
+          <span className="xs:hidden">App Android</span>
         </button>
+      )}
+
+      {/* Banner Instalasi Instan Khusus Android saat Chrome siap menginstal */}
+      {isInstallable && isAndroid && !bannerDismissed && (
+        <div className="fixed bottom-4 left-3 right-3 z-40 sm:hidden animate-in slide-in-from-bottom-4 duration-200 print:hidden">
+          <div className="bg-slate-900 text-white rounded-2xl p-3.5 shadow-2xl border border-slate-700 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <img
+                src="/pwa-192x192.png"
+                alt="Ikon SISEKAR"
+                className="w-10 h-10 rounded-xl shrink-0 bg-teal-600 p-0.5"
+              />
+              <div className="min-w-0">
+                <p className="text-xs font-bold truncate">SISEKAR RSUD Aeramo</p>
+                <p className="text-[11px] text-slate-300 truncate">Pasang sebagai aplikasi Android</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                onClick={install}
+                className="px-3 py-1.5 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-bold text-xs transition active:scale-95"
+              >
+                Pasang
+              </button>
+              <button
+                onClick={() => setBannerDismissed(true)}
+                aria-label="Tutup banner instalasi"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Modal Petunjuk Pasang di Android & iOS */}

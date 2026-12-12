@@ -1,0 +1,13 @@
+{
+  "appId": "id.go.nagekeo.rsudaeramo.sisekar",
+  "appName": "SISEKAR RSUD Aeramo",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  }
+}

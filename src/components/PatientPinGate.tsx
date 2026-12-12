@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   KeyRound, 
+  ArrowLeft,
   ArrowRight, 
   ShieldCheck, 
   AlertCircle, 
@@ -23,11 +24,13 @@ import { PatientPinToken } from '../types';
 interface PatientPinGateProps {
   onPinVerified: (token: PatientPinToken, pin: string) => void;
   initialPinFromUrl?: string;
+  onBackToWelcome?: () => void;
 }
 
 export const PatientPinGate: React.FC<PatientPinGateProps> = ({
   onPinVerified,
   initialPinFromUrl,
+  onBackToWelcome,
 }) => {
   const [pinDigits, setPinDigits] = useState<string[]>(['', '', '', '', '', '']);
   const [isValidating, setIsValidating] = useState(false);
@@ -265,6 +268,17 @@ export const PatientPinGate: React.FC<PatientPinGateProps> = ({
               </>
             )}
           </button>
+
+          {onBackToWelcome && (
+            <button
+              type="button"
+              onClick={onBackToWelcome}
+              className="w-full py-2.5 px-4 rounded-2xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 transition active:scale-[0.98]"
+            >
+              <ArrowLeft className="w-4 h-4 shrink-0" />
+              <span>Kembali ke Laman Depan</span>
+            </button>
+          )}
 
           {/* Info Keamanan & Validitas Data */}
           <div className="pt-2 border-t border-slate-100 flex items-center justify-center text-[11px] text-slate-500">

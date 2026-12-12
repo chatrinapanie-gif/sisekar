@@ -11,7 +11,7 @@ import { QuestionSection } from './types';
  */
 export const ADMIN_CONFIG = {
   // Masukkan URL Google Apps Script Web App Anda di sini (atau biarkan kosong untuk diisi via Portal Petugas Terproteksi):
-  appsScriptUrl: 'https://script.google.com/macros/s/AKfycbwsLhtFTtFiMEZFN5FHfH9IsMbDiq8w2N_YA9ZHxeAE9OxGHKZmUA8nm9_sdDhxfGvLWw/exec', // Web App RSUD Aeramo
+  appsScriptUrl: 'https://script.google.com/macros/s/AKfycbwqgFVj3PKiCN4-oKS4eodGtC9Yuut1o7bNvKebXm_fBlZcRZW6JtVWg-gJ8u2WE-3bQw/exec', // Web App RSUD Aeramo
   
   /**
    * PENGATURAN LOGO RESMI:

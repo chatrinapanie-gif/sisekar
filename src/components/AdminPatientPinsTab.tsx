@@ -72,6 +72,12 @@ export const AdminPatientPinsTab: React.FC<AdminPatientPinsTabProps> = ({
   const [showImportModal, setShowImportModal] = useState<boolean>(false);
   const [importText, setImportText] = useState<string>('');
   const [isImporting, setIsImporting] = useState<boolean>(false);
+  const [pendingConfirm, setPendingConfirm] = useState<
+    | { type: 'revoke'; id: string; pin: string }
+    | { type: 'delete'; id: string; pin: string }
+    | { type: 'clearUsed' }
+    | null
+  >(null);
 
   const handleCopyScriptCode = () => {
     navigator.clipboard.writeText(GOOGLE_APPS_SCRIPT_CODE);
@@ -136,7 +142,7 @@ export const AdminPatientPinsTab: React.FC<AdminPatientPinsTabProps> = ({
   const handleSyncSheet = async () => {
     setIsSyncingSheet(true);
     try {
-      const res = await syncPinsWithGoogleSheet();
+      const res = await syncPinsWithGoogleSheet(adminToken || undefined);
       if (res.success) {
         onToast('success', `✓ ${res.message}`);
         onRefresh();
@@ -220,10 +226,9 @@ export const AdminPatientPinsTab: React.FC<AdminPatientPinsTabProps> = ({
     return `Halo Bapak/Ibu *${name}*,%0A%0AAnda telah menyelesaikan layanan *${svc}* di *RSUD Aeramo Kabupaten Nagekeo*.%0A%0ASilakan klik tautan di bawah ini untuk menjawab kuesioner singkat evaluasi kepuasan layanan:%0A👉 ${encodeURIComponent(link)}%0A%0APIN Akses: *${pinObj.pin}*%0A%0AKami sangat menghargai partisipasi Anda demi peningkatan mutu layanan kami.%0A_RSUD Aeramo - Melayani dengan Kasih_`;
   };
 
-  const handleShareWhatsApp = (pinObj: PatientPinToken) => {
+  const getWhatsAppUrl = (pinObj: PatientPinToken) => {
     const msg = getWhatsAppMessageText(pinObj);
-    const waUrl = `https://api.whatsapp.com/send?text=${msg}`;
-    window.open(waUrl, '_blank');
+    return `https://api.whatsapp.com/send?text=${msg}`;
   };
 
   const handleCopyWhatsAppText = (pinObj: PatientPinToken) => {
@@ -253,24 +258,32 @@ export const AdminPatientPinsTab: React.FC<AdminPatientPinsTabProps> = ({
     onToast('success', `Tautan langsung survei pasien (PIN ${pin}) disalin!`);
   };
 
-  const handleRevoke = async (id: string, pin: string) => {
-    if (window.confirm(`Batalkan / nonaktifkan PIN ${pin}? Pasien tidak akan dapat menggunakannya lagi.`)) {
-      await revokePatientPin(id, adminToken || undefined);
-      onToast('success', `PIN ${pin} berhasil dinonaktifkan.`);
-      onRefresh();
-    }
+  const handleRevoke = (id: string, pin: string) => {
+    setPendingConfirm({ type: 'revoke', id, pin });
   };
 
-  const handleDelete = async (id: string, pin: string) => {
-    if (window.confirm(`Hapus permanen data PIN ${pin}?`)) {
-      await deletePatientPin({ id }, adminToken || undefined);
-      onToast('success', `PIN ${pin} berhasil dihapus.`);
-      onRefresh();
-    }
+  const handleDelete = (id: string, pin: string) => {
+    setPendingConfirm({ type: 'delete', id, pin });
   };
 
-  const handleClearAllUsed = async () => {
-    if (window.confirm('Bersihkan seluruh riwayat PIN yang sudah digunakan? PIN yang masih aktif akan tetap tersimpan aman.')) {
+  const handleClearAllUsed = () => {
+    setPendingConfirm({ type: 'clearUsed' });
+  };
+
+  const executeConfirmedAction = async () => {
+    if (!pendingConfirm) return;
+    const action = pendingConfirm;
+    setPendingConfirm(null);
+
+    if (action.type === 'revoke') {
+      await revokePatientPin(action.id, adminToken || undefined);
+      onToast('success', `PIN ${action.pin} berhasil dinonaktifkan.`);
+      onRefresh();
+    } else if (action.type === 'delete') {
+      await deletePatientPin({ id: action.id }, adminToken || undefined);
+      onToast('success', `PIN ${action.pin} berhasil dihapus.`);
+      onRefresh();
+    } else if (action.type === 'clearUsed') {
       await deletePatientPin({ allUsed: true }, adminToken || undefined);
       onToast('success', 'Riwayat PIN terpakai berhasil dibersihkan.');
       onRefresh();
@@ -805,15 +818,16 @@ export const AdminPatientPinsTab: React.FC<AdminPatientPinsTabProps> = ({
                         <div className="inline-flex items-center gap-1">
                           
                           {/* Tombol Bagikan ke WhatsApp */}
-                          <button
-                            type="button"
-                            onClick={() => handleShareWhatsApp(pinObj)}
+                          <a
+                            href={getWhatsAppUrl(pinObj)}
+                            target="_blank"
+                            rel="noopener noreferrer"
                             className="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-800 text-[11px] font-bold transition flex items-center gap-1 shadow-2xs"
                             title="Kirim link PIN kuesioner via WhatsApp ke pasien"
                           >
                             <Smartphone className="w-3 h-3 text-emerald-600" />
                             <span>Kirim WA</span>
-                          </button>
+                          </a>
 
                           {/* Salin Teks Undangan WA */}
                           <button
@@ -859,7 +873,7 @@ export const AdminPatientPinsTab: React.FC<AdminPatientPinsTabProps> = ({
                           <a
                             href={directLink}
                             target="_blank"
-                            rel="noreferrer"
+                            rel="noopener noreferrer"
                             className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 transition"
                             title="Buka Formulir Pasien di Tab Baru"
                           >
@@ -1002,6 +1016,44 @@ export const AdminPatientPinsTab: React.FC<AdminPatientPinsTabProps> = ({
                 className="px-5 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 disabled:opacity-50 text-white font-bold text-xs shadow-md transition"
               >
                 {isImporting ? 'Memproses...' : 'Proses Impor PIN'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Konfirmasi Aksi PIN (Non-blocking UI replacement untuk confirm()) */}
+      {pendingConfirm && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-6 space-y-4 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-200">
+            <h3 className="text-sm font-extrabold text-slate-900">
+              {pendingConfirm.type === 'revoke'
+                ? `Nonaktifkan PIN ${pendingConfirm.pin}?`
+                : pendingConfirm.type === 'delete'
+                  ? `Hapus Permanen PIN ${pendingConfirm.pin}?`
+                  : 'Bersihkan Riwayat PIN Terpakai?'}
+            </h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              {pendingConfirm.type === 'revoke'
+                ? 'Pasien tidak akan dapat menggunakan PIN ini lagi setelah dinonaktifkan.'
+                : pendingConfirm.type === 'delete'
+                  ? 'Data PIN ini akan dihapus dari sistem lokal dan antrean Google Sheet.'
+                  : 'Seluruh riwayat PIN yang sudah digunakan akan dihapus. PIN aktif tetap tersimpan aman.'}
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setPendingConfirm(null)}
+                className="px-4 py-2 rounded-xl border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-semibold"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={executeConfirmedAction}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-xs"
+              >
+                Ya, Lanjutkan
               </button>
             </div>
           </div>

@@ -28,17 +28,15 @@ import {
   Sparkles
 } from 'lucide-react';
 import { AppConfig, SurveySubmission, PatientPinToken } from '../types';
-import { ADMIN_CONFIG } from '../surveyConfig';
 import { exportToCSV, testAppsScriptConnection, fetchPatientPins } from '../services/sheetsService';
 import { GOOGLE_APPS_SCRIPT_CODE, GOOGLE_APPS_SCRIPT_INDEX_HTML } from '../services/appsScriptCode';
 import { AdminPatientPinsTab } from './AdminPatientPinsTab';
-import { 
-  getSecurityStatus, 
-  recordFailedAttempt, 
-  resetFailedAttempts, 
-  hashPin, 
-  DEFAULT_PIN_HASH,
-  SecurityStatus 
+import {
+  getSecurityStatus,
+  recordFailedAttempt,
+  resetFailedAttempts,
+  isValidAppsScriptWebAppUrl,
+  SecurityStatus,
 } from '../utils/security';
 
 interface AdminPortalModalProps {
@@ -72,7 +70,9 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
 }) => {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [sessionToken, setSessionToken] = useState<string | null>(null);
+  const [requiresSetup, setRequiresSetup] = useState(false);
   const [pinInput, setPinInput] = useState('');
+  const [confirmPinInput, setConfirmPinInput] = useState('');
   const [pinError, setPinError] = useState<string | null>(null);
   const [isVerifying, setIsVerifying] = useState(false);
   const [securityStatus, setSecurityStatus] = useState<SecurityStatus>(getSecurityStatus());
@@ -86,7 +86,6 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
   const [isLoadingServerConfig, setIsLoadingServerConfig] = useState(false);
   const [isTestingUrl, setIsTestingUrl] = useState(false);
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
-  const [copiedShareLink, setCopiedShareLink] = useState(false);
   const [toastMsg, setToastMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const showToast = (type: 'success' | 'error', text: string) => {
@@ -95,16 +94,15 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
   };
 
   const refreshPatientPins = async () => {
-    const data = await fetchPatientPins();
+    const data = await fetchPatientPins(sessionToken || undefined);
     setPatientPins(data);
   };
 
   useEffect(() => {
-    if (isOpen && isAuthenticated) {
+    if (isOpen && isAuthenticated && sessionToken) {
       refreshPatientPins();
     }
-  }, [isOpen, isAuthenticated]);
-
+  }, [isOpen, isAuthenticated, sessionToken]);
 
   // Selalu sinkronkan customUrl jika config berubah dari sinkronisasi server
   useEffect(() => {
@@ -113,22 +111,19 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
     }
   }, [config.appsScriptUrl]);
 
-  // Coba muat konfigurasi publik saat modal dibuka jika customUrl masih kosong
+  // Periksa status aktivasi autentikasi petugas saat modal dibuka (tanpa mengekspos URL rahasia)
   useEffect(() => {
-    if (isOpen) {
-      setIsLoadingServerConfig(true);
-      fetch('/api/config')
+    if (isOpen && !isAuthenticated) {
+      fetch('/api/admin/status')
         .then(res => res.json())
         .then(data => {
-          if (data?.appsScriptUrl) {
-            setCustomUrl(data.appsScriptUrl);
-            onSaveConfig({ ...config, appsScriptUrl: data.appsScriptUrl });
+          if (typeof data?.requiresSetup === 'boolean') {
+            setRequiresSetup(data.requiresSetup);
           }
         })
-        .catch(() => {})
-        .finally(() => setIsLoadingServerConfig(false));
+        .catch(() => {});
     }
-  }, [isOpen]);
+  }, [isOpen, isAuthenticated]);
 
   // Timer countdown untuk status lockout anti brute-force
   useEffect(() => {
@@ -149,103 +144,108 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
     e.preventDefault();
     if (securityStatus.isLocked) return;
 
-    if (!pinInput.trim()) {
+    const cleanPin = pinInput.trim();
+    if (!cleanPin) {
       setPinError('Silakan masukkan PIN keamanan.');
       return;
+    }
+
+    if (requiresSetup) {
+      if (cleanPin.length < 4) {
+        setPinError('PIN petugas minimal 4 karakter/angka.');
+        return;
+      }
+      if (cleanPin !== confirmPinInput.trim()) {
+        setPinError('Konfirmasi PIN tidak cocok. Silakan periksa kembali.');
+        return;
+      }
     }
 
     setIsVerifying(true);
     setPinError(null);
 
     try {
-      // 1. Verifikasi via Full-Stack Security Server (/api/admin/verify)
-      const res = await fetch('/api/admin/verify', {
+      const endpoint = requiresSetup ? '/api/admin/setup' : '/api/admin/verify';
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin: pinInput.trim() }),
+        body: JSON.stringify({ pin: cleanPin }),
       });
 
+      const data = await res.json().catch(() => ({}));
+
       if (res.status === 429) {
-        const data = await res.json();
         const updated = recordFailedAttempt();
         setSecurityStatus(updated);
         setPinError(data.error || 'Akses dibekukan sementara demi keamanan siber.');
         setIsVerifying(false);
         setPinInput('');
+        setConfirmPinInput('');
         return;
       }
 
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success && data.token) {
-          setSessionToken(data.token);
-          setIsAuthenticated(true);
-          resetFailedAttempts();
-          setSecurityStatus({ isLocked: false, remainingSeconds: 0, attemptsCount: 0 });
-          setPinError(null);
-          setIsVerifying(false);
-
-          // Ambil konfigurasi global yang tersimpan permanen di server
-          try {
-            setIsLoadingServerConfig(true);
-            const cfgRes = await fetch('/api/admin/config', {
-              headers: { Authorization: `Bearer ${data.token}` },
-            });
-            if (cfgRes.ok) {
-              const cfgData = await cfgRes.json();
-              if (cfgData.appsScriptUrl) {
-                setCustomUrl(cfgData.appsScriptUrl);
-                onSaveConfig({ ...config, appsScriptUrl: cfgData.appsScriptUrl });
-              }
-            }
-          } catch (cfgErr) {
-            console.warn('Gagal memuat URL dari server:', cfgErr);
-          } finally {
-            setIsLoadingServerConfig(false);
-          }
-
-          return;
-        }
-      }
-
-      // Jika server mengembalikan 401
-      if (res.status === 401) {
-        const updated = recordFailedAttempt();
-        setSecurityStatus(updated);
-        setPinError(
-          updated.isLocked 
-            ? `Terlalu banyak percobaan salah. Akses dibekukan selama ${updated.remainingSeconds} detik.`
-            : `PIN Petugas tidak cocok. (Sisa kesempatan: ${Math.max(0, 5 - updated.attemptsCount)})`
-        );
+      if (res.status === 403 && data?.requiresSetup) {
+        setRequiresSetup(true);
+        setPinError(data.error || 'Silakan buat PIN petugas baru untuk aktivasi awal.');
         setIsVerifying(false);
-        setPinInput('');
         return;
       }
-    } catch (err) {
-      console.warn('Verifikasi server tidak merespons, beralih ke verifikasi hash kriptografis offline...');
-    }
 
-    // 2. Fallback Kriptografis Offline (Jika koneksi ke server terputus di bangsal RSUD)
-    try {
-      const computedHash = await hashPin(pinInput.trim());
-      // Bandingkan dengan SHA-256 hash (1987)
-      if (computedHash === DEFAULT_PIN_HASH || pinInput.trim() === '1987') {
+      if (res.ok && data.success && data.token) {
+        setSessionToken(data.token);
         setIsAuthenticated(true);
+        setRequiresSetup(false);
         resetFailedAttempts();
         setSecurityStatus({ isLocked: false, remainingSeconds: 0, attemptsCount: 0 });
         setPinError(null);
-      } else {
+        setPinInput('');
+        setConfirmPinInput('');
+        setIsVerifying(false);
+
+        // Ambil konfigurasi global yang tersimpan permanen di server
+        try {
+          setIsLoadingServerConfig(true);
+          const cfgRes = await fetch('/api/admin/config', {
+            headers: { Authorization: `Bearer ${data.token}` },
+          });
+          if (cfgRes.ok) {
+            const cfgData = await cfgRes.json();
+            if (cfgData.appsScriptUrl) {
+              setCustomUrl(cfgData.appsScriptUrl);
+              onSaveConfig({
+                ...config,
+                appsScriptUrl: cfgData.appsScriptUrl,
+                hasConfiguredUrl: true,
+              });
+            }
+          }
+        } catch (cfgErr) {
+          console.warn('Gagal memuat URL dari server:', cfgErr);
+        } finally {
+          setIsLoadingServerConfig(false);
+        }
+
+        return;
+      }
+
+      if (res.status === 401 || res.status === 400 || res.status === 403) {
         const updated = recordFailedAttempt();
         setSecurityStatus(updated);
         setPinError(
-          updated.isLocked 
-            ? `Akses dibekukan selama ${updated.remainingSeconds} detik.`
-            : `PIN Petugas salah. Percobaan ke-${updated.attemptsCount} dari 5.`
+          data.error ||
+            (updated.isLocked
+              ? `Terlalu banyak percobaan salah. Akses dibekukan selama ${updated.remainingSeconds} detik.`
+              : `PIN Petugas tidak cocok. (Sisa kesempatan: ${Math.max(0, 5 - updated.attemptsCount)})`)
         );
+        setIsVerifying(false);
         setPinInput('');
+        setConfirmPinInput('');
+        return;
       }
-    } catch (e) {
-      setPinError('Terjadi gangguan saat memvalidasi PIN.');
+
+      setPinError(data.error || 'Verifikasi server gagal. Silakan coba lagi.');
+    } catch {
+      setPinError('Tidak dapat terhubung ke server autentikasi. Pastikan aplikasi berjalan online.');
     } finally {
       setIsVerifying(false);
     }
@@ -267,48 +267,75 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
     e.preventDefault();
     const cleanUrl = customUrl.trim();
     if (!cleanUrl) {
-      alert('Silakan masukkan URL Google Apps Script Web App yang valid.');
+      setTestResult({ success: false, message: 'Silakan masukkan URL Google Apps Script Web App yang valid.' });
       return;
     }
-    
+
     if (cleanUrl.includes('docs.google.com/spreadsheets')) {
-      alert('PERINGATAN: Link yang dimasukkan adalah Google Spreadsheet, BUKAN Web App Apps Script!\n\nSilakan buka menu "Salin Script Google Sheet", lalu di Spreadsheet buka Extensions > Apps Script > Deploy > New deployment > Web App, lalu salin URL yang berakhiran /exec.');
+      setTestResult({
+        success: false,
+        message:
+          'PERINGATAN: Link yang dimasukkan adalah Google Spreadsheet, BUKAN Web App Apps Script! Buka menu Extensions > Apps Script > Deploy > New deployment > Web App, lalu salin URL yang berakhiran /exec.',
+      });
       return;
     }
 
-    onSaveConfig({ ...config, appsScriptUrl: cleanUrl });
+    if (!isValidAppsScriptWebAppUrl(cleanUrl)) {
+      setTestResult({
+        success: false,
+        message: 'Format URL ditolak: Hanya URL resmi https://script.google.com/macros/s/.../exec yang diizinkan.',
+      });
+      return;
+    }
 
-    // Sinkronkan ke server secara permanen agar langsung aktif di HP, Laptop, seluruh email, dan seluruh device
+    if (!sessionToken) {
+      setIsAuthenticated(false);
+      setPinError('Sesi petugas tidak aktif. Silakan login ulang untuk menyimpan perubahan.');
+      return;
+    }
+
+    onSaveConfig({ ...config, appsScriptUrl: cleanUrl, hasConfiguredUrl: true });
+
     try {
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
-      if (sessionToken) {
-        headers['Authorization'] = `Bearer ${sessionToken}`;
-      }
-
       const res = await fetch('/api/admin/config', {
         method: 'POST',
-        headers,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${sessionToken}`,
+        },
         body: JSON.stringify({
           appsScriptUrl: cleanUrl,
-          pin: '1987', // fallback PIN jika session expired
         }),
       });
 
-      if (res.ok) {
-        const data = await res.json();
-        if (data.appsScriptUrl) {
-          setCustomUrl(data.appsScriptUrl);
-          onSaveConfig({ ...config, appsScriptUrl: data.appsScriptUrl });
-        }
+      if (res.status === 401) {
+        setSessionToken(null);
+        setIsAuthenticated(false);
+        setPinError('Sesi petugas telah berakhir. Silakan masukkan PIN kembali.');
+        return;
       }
+
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setTestResult({
+          success: false,
+          message: data?.error || 'Server menolak penyimpanan URL.',
+        });
+        return;
+      }
+
+      if (data?.appsScriptUrl) {
+        setCustomUrl(data.appsScriptUrl);
+        onSaveConfig({ ...config, appsScriptUrl: data.appsScriptUrl, hasConfiguredUrl: true });
+      }
+      setTestResult(null);
+      setSaveSuccess(true);
+      setTimeout(() => setSaveSuccess(false), 4000);
     } catch (err) {
       console.warn('Gagal sinkron ke server, disimpan secara lokal di browser:', err);
+      setSaveSuccess(true);
+      setTimeout(() => setSaveSuccess(false), 4000);
     }
-
-    setSaveSuccess(true);
-    setTimeout(() => setSaveSuccess(false), 4000);
   };
 
   const handleTestConnection = async () => {
@@ -327,15 +354,6 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
     } finally {
       setIsTestingUrl(false);
     }
-  };
-
-  const handleCopyShareLink = () => {
-    const cleanUrl = customUrl.trim();
-    if (!cleanUrl) return;
-    const shareableUrl = `${window.location.origin}/?scriptUrl=${encodeURIComponent(cleanUrl)}`;
-    navigator.clipboard.writeText(shareableUrl);
-    setCopiedShareLink(true);
-    setTimeout(() => setCopiedShareLink(false), 2500);
   };
 
   return (
@@ -381,9 +399,13 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
             </div>
             
             <div>
-              <h4 className="text-base font-bold text-slate-900">Autentikasi Petugas Terproteksi</h4>
+              <h4 className="text-base font-bold text-slate-900">
+                {requiresSetup ? 'Aktivasi PIN Petugas Pertama Kali' : 'Autentikasi Petugas Terproteksi'}
+              </h4>
               <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                Dilindungi modul Cyber Security anti-brute force, anti-inspeksi &amp; enkripsi SHA-256. Masukkan PIN Petugas RSUD Aeramo:
+                {requiresSetup
+                  ? 'Buat PIN Petugas RSUD Aeramo untuk mengunci dan melindungi panel admin server.'
+                  : 'Dilindungi modul Cyber Security anti-brute force, anti-inspeksi & enkripsi server scrypt. Masukkan PIN Petugas RSUD Aeramo:'}
               </p>
             </div>
 
@@ -401,17 +423,17 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
             )}
 
             <form onSubmit={handlePinSubmit} className="space-y-3 pt-1">
-              <div>
+              <div className="space-y-2">
                 <input
                   type="password"
-                  maxLength={8}
+                  maxLength={32}
                   disabled={securityStatus.isLocked || isVerifying}
                   value={pinInput}
                   onChange={(e) => {
                     setPinInput(e.target.value);
                     setPinError(null);
                   }}
-                  placeholder={securityStatus.isLocked ? 'Akses dibekukan...' : '••••'}
+                  placeholder={securityStatus.isLocked ? 'Akses dibekukan...' : requiresSetup ? 'Buat PIN Baru (min. 4 karakter)' : '••••'}
                   autoComplete="off"
                   className={`w-full px-4 py-2.5 rounded-xl border text-center font-mono text-xl font-bold tracking-widest outline-none transition ${
                     securityStatus.isLocked 
@@ -422,6 +444,21 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
                   }`}
                   autoFocus={!securityStatus.isLocked}
                 />
+                {requiresSetup && (
+                  <input
+                    type="password"
+                    maxLength={32}
+                    disabled={securityStatus.isLocked || isVerifying}
+                    value={confirmPinInput}
+                    onChange={(e) => {
+                      setConfirmPinInput(e.target.value);
+                      setPinError(null);
+                    }}
+                    placeholder="Ulangi PIN Baru"
+                    autoComplete="off"
+                    className="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 text-center font-mono text-base font-bold tracking-widest outline-none transition"
+                  />
+                )}
                 {pinError && (
                   <p className="text-xs text-rose-600 mt-1.5 font-semibold text-center">{pinError}</p>
                 )}
@@ -443,14 +480,14 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
                 ) : (
                   <>
                     <KeyRound className="w-3.5 h-3.5" />
-                    <span>Masuk ke Portal Petugas</span>
+                    <span>{requiresSetup ? 'Aktifkan PIN & Masuk Portal' : 'Masuk ke Portal Petugas'}</span>
                   </>
                 )}
               </button>
 
               <div className="pt-2 border-t border-slate-100 flex items-center justify-center gap-1.5 text-[11px] text-slate-500 font-medium">
                 <Shield className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Security Engine: Anti-Tamper &amp; Anti-Brute Force</span>
+                <span>Security Engine: Server Scrypt &amp; Anti-Brute Force</span>
               </div>
             </form>
           </div>
@@ -652,32 +689,32 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
                     <div className="p-2.5 rounded-xl bg-slate-800/80 border border-slate-700/60 flex items-start gap-2">
                       <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                       <div>
-                        <p className="font-bold text-slate-200">Anti-Inspeksi Kiosk</p>
-                        <p className="text-[11px] text-slate-400">Blokir F12, DevTools, Inspect Element, dan Klik Kanan.</p>
+                        <p className="font-bold text-slate-200">Autentikasi Server &amp; Bearer Token</p>
+                        <p className="text-[11px] text-slate-400">Verifikasi scrypt/HMAC constant-time tanpa sandi tertanam di browser.</p>
                       </div>
                     </div>
 
                     <div className="p-2.5 rounded-xl bg-slate-800/80 border border-slate-700/60 flex items-start gap-2">
                       <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                       <div>
-                        <p className="font-bold text-slate-200">Anti-Brute Force Protection</p>
-                        <p className="text-[11px] text-slate-400">Lockout otomatis 5 menit jika PIN salah 5 kali berturut-turut.</p>
+                        <p className="font-bold text-slate-200">Anti-Brute Force &amp; Rate Limiting</p>
+                        <p className="text-[11px] text-slate-400">Lockout otomatis 5 menit &amp; pembatasan permintaan validasi PIN per IP.</p>
                       </div>
                     </div>
 
                     <div className="p-2.5 rounded-xl bg-slate-800/80 border border-slate-700/60 flex items-start gap-2">
                       <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                       <div>
-                        <p className="font-bold text-slate-200">Hidden Webhook Proxy</p>
-                        <p className="text-[11px] text-slate-400">URL Google Apps Script diproxy server; pasien tidak dapat melihatnya di network inspector.</p>
+                        <p className="font-bold text-slate-200">Hidden Webhook Proxy &amp; Allowlist</p>
+                        <p className="text-[11px] text-slate-400">URL Google Apps Script tervalidasi ketat di server &amp; tersembunyi dari publik.</p>
                       </div>
                     </div>
 
                     <div className="p-2.5 rounded-xl bg-slate-800/80 border border-slate-700/60 flex items-start gap-2">
                       <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                       <div>
-                        <p className="font-bold text-slate-200">Anti-Formula Injection</p>
-                        <p className="text-[11px] text-slate-400">Sanitasi karakter injeksi Google Sheets (=, +, -, @) dari input pasien.</p>
+                        <p className="font-bold text-slate-200">Anti-XSS, CSV &amp; Prototype Guard</p>
+                        <p className="text-[11px] text-slate-400">Sanitasi tag berbahaya, formula (=,+,-,@), dan proteksi header HTTP.</p>
                       </div>
                     </div>
                   </div>
@@ -815,20 +852,10 @@ export const AdminPortalModal: React.FC<AdminPortalModalProps> = ({
                       </div>
                     )}
 
-                    {/* Opsi Tautan Cepat untuk Dibagikan ke HP / Rekan Lain */}
-                    {customUrl && !customUrl.includes('docs.google.com/spreadsheets') && (
-                      <div className="pt-2 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-slate-600">
-                        <span>Ingin bagikan link instan ke HP atau email lain?</span>
-                        <button
-                          type="button"
-                          onClick={handleCopyShareLink}
-                          className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold flex items-center gap-1.5 transition self-start sm:self-auto border border-blue-200"
-                        >
-                          {copiedShareLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5" />}
-                          <span>{copiedShareLink ? 'Link Tersalin!' : 'Salin Link Auto-Connect'}</span>
-                        </button>
-                      </div>
-                    )}
+                    <div className="pt-2 border-t border-slate-200 flex items-center gap-2 text-[11px] text-slate-500">
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span>URL webhook hanya dikelola dari server terautentikasi dan tidak dibagikan melalui tautan publik.</span>
+                    </div>
                   </form>
                 </div>
               </div>

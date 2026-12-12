@@ -12,6 +12,7 @@ import {
   Clock
 } from 'lucide-react';
 import { AppConfig } from '../types';
+import { isValidAppsScriptWebAppUrl, sanitizeInput } from '../utils/security';
 
 interface SettingsModalProps {
   config: AppConfig;
@@ -35,22 +36,41 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanUrl = appsScriptUrl.trim();
+    if (cleanUrl && !isValidAppsScriptWebAppUrl(cleanUrl)) {
+      setTestResult({
+        success: false,
+        msg: 'URL ditolak: Hanya URL Web App resmi https://script.google.com/macros/s/.../exec yang diperbolehkan.',
+      });
+      return;
+    }
     onSaveConfig({
-      appsScriptUrl: appsScriptUrl.trim(),
-      hospitalName: hospitalName.trim() || 'RSUD Sehat Sejahtera',
-      hospitalSubTitle: hospitalSubTitle.trim() || 'SISEKAR - Evaluasi Kepuasan Pasien',
+      appsScriptUrl: cleanUrl,
+      hasConfiguredUrl: Boolean(cleanUrl),
+      hospitalName: sanitizeInput(hospitalName, 120) || 'RSUD Sehat Sejahtera',
+      hospitalSubTitle: sanitizeInput(hospitalSubTitle, 180) || 'SISEKAR - Evaluasi Kepuasan Pasien',
       kioskMode,
       autoResetSeconds: Number(autoResetSeconds) || 7,
+      requirePatientPin: config.requirePatientPin,
     });
     setSaveStatus('Pengaturan berhasil disimpan!');
     setTimeout(() => setSaveStatus(null), 3000);
   };
 
   const handleTestConnection = async () => {
-    if (!appsScriptUrl || appsScriptUrl.trim() === '') {
+    const clean = appsScriptUrl?.trim() || '';
+    if (!clean) {
       setTestResult({
         success: false,
         msg: 'Silakan masukkan URL Web App Google Apps Script terlebih dahulu.',
+      });
+      return;
+    }
+
+    if (!isValidAppsScriptWebAppUrl(clean)) {
+      setTestResult({
+        success: false,
+        msg: 'Format URL tidak valid. Gunakan link resmi https://script.google.com/macros/s/.../exec.',
       });
       return;
     }
@@ -60,7 +80,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
     try {
       // Tes koneksi dengan fetch GET ke Google Apps Script doGet()
-      const clean = appsScriptUrl.trim();
       const res = await fetch(clean, { method: 'GET', mode: 'cors' }).catch(() => null);
 
       if (res && res.ok) {

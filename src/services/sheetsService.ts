@@ -1,6 +1,11 @@
 import { AppConfig, SurveySubmission, OneTimeSubmissionLock, PatientPinToken } from '../types';
 import { ADMIN_CONFIG, SYSTEM_PRESET_PINS } from '../surveyConfig';
-import { sanitizeInput } from '../utils/security';
+import {
+  sanitizeInput,
+  sanitizeCsvCell,
+  isValidAppsScriptWebAppUrl,
+  generateSecure6DigitPin,
+} from '../utils/security';
 
 const STORAGE_KEYS = {
   CONFIG: 'sisekar_aeramo_config',
@@ -93,37 +98,46 @@ export function saveLocalPatientPins(pins: PatientPinToken[]): void {
 /**
  * Mengambil daftar seluruh PIN Pasien dari server atau sync dari Google Sheet
  */
-export async function fetchPatientPins(): Promise<PatientPinToken[]> {
-  // 1. Coba ambil dari endpoint sinkronisasi server
-  try {
-    const res = await fetch('/api/patient-pins/sync-sheet', { method: 'POST' });
-    if (res.ok) {
-      const data = await res.json();
-      if (data.success && Array.isArray(data.pins)) {
-        saveLocalPatientPins(data.pins);
-        return data.pins;
+export async function fetchPatientPins(adminToken?: string): Promise<PatientPinToken[]> {
+  const authHeaders: Record<string, string> = adminToken
+    ? { Authorization: `Bearer ${adminToken}` }
+    : {};
+
+  // 1. Coba ambil dari endpoint sinkronisasi server (hanya jika adminToken tersedia)
+  if (adminToken) {
+    try {
+      const res = await fetch('/api/patient-pins/sync-sheet', {
+        method: 'POST',
+        headers: authHeaders,
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success && Array.isArray(data.pins)) {
+          saveLocalPatientPins(data.pins);
+          return data.pins;
+        }
       }
+    } catch {
+      // Ignore and try basic endpoint
     }
-  } catch {
-    // Ignore and try basic endpoint
+
+    try {
+      const res = await fetch('/api/patient-pins', { headers: authHeaders });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success && Array.isArray(data.pins)) {
+          saveLocalPatientPins(data.pins);
+          return data.pins;
+        }
+      }
+    } catch (err) {
+      console.warn('Server fetch patient pins error, fallback to local:', err);
+    }
   }
 
-  try {
-    const res = await fetch('/api/patient-pins');
-    if (res.ok) {
-      const data = await res.json();
-      if (data.success && Array.isArray(data.pins)) {
-        saveLocalPatientPins(data.pins);
-        return data.pins;
-      }
-    }
-  } catch (err) {
-    console.warn('Server fetch patient pins error, fallback to local:', err);
-  }
-
-  // 2. Jika offline/server error tapi ada appsScriptUrl, coba panggil langsung ke Apps Script
+  // 2. Jika offline/server error tapi ada appsScriptUrl resmi tervalidasi, panggil Apps Script
   const cfg = loadAppConfig();
-  if (cfg.appsScriptUrl) {
+  if (cfg.appsScriptUrl && isValidAppsScriptWebAppUrl(cfg.appsScriptUrl)) {
     try {
       const directUrl = `${cfg.appsScriptUrl}${cfg.appsScriptUrl.includes('?') ? '&' : '?'}action=get_pins`;
       const directRes = await fetch(directUrl);
@@ -145,9 +159,14 @@ export async function fetchPatientPins(): Promise<PatientPinToken[]> {
 /**
  * Sinkronisasi Manual PIN dari/ke Google Sheet (Tab PIN_PASIEN)
  */
-export async function syncPinsWithGoogleSheet(): Promise<{ success: boolean; count: number; message: string }> {
+export async function syncPinsWithGoogleSheet(
+  adminToken?: string
+): Promise<{ success: boolean; count: number; message: string }> {
   try {
-    const res = await fetch('/api/patient-pins/sync-sheet', { method: 'POST' });
+    const res = await fetch('/api/patient-pins/sync-sheet', {
+      method: 'POST',
+      headers: adminToken ? { Authorization: `Bearer ${adminToken}` } : {},
+    });
     const data = await res.json().catch(() => null);
 
     if (res.ok && data?.success && Array.isArray(data.pins)) {
@@ -292,9 +311,9 @@ export async function validatePatientPin(pin: string): Promise<{
 
   // 2. Direct Apps Script check jika server offline tapi user terkoneksi internet
   const cfg = loadAppConfig();
-  if (cfg.appsScriptUrl) {
+  if (cfg.appsScriptUrl && isValidAppsScriptWebAppUrl(cfg.appsScriptUrl)) {
     try {
-      const directUrl = `${cfg.appsScriptUrl}${cfg.appsScriptUrl.includes('?') ? '&' : '?'}action=validate_pin&pin=${cleanPin}`;
+      const directUrl = `${cfg.appsScriptUrl}?action=validate_pin&pin=${encodeURIComponent(cleanPin)}`;
       const directRes = await fetch(directUrl);
       if (directRes.ok) {
         const directData = await directRes.json();
@@ -402,9 +421,9 @@ export async function generatePatientPins(params: {
         const merged = [...data.pins, ...current];
         saveLocalPatientPins(merged);
 
-        // Langsung kirim ke Google Apps Script (Tab PIN_PASIEN) dari browser juga
+        // Langsung kirim ke Google Apps Script (Tab PIN_PASIEN) jika URL valid
         const cfg = loadAppConfig();
-        if (cfg.appsScriptUrl) {
+        if (cfg.appsScriptUrl && isValidAppsScriptWebAppUrl(cfg.appsScriptUrl)) {
           try {
             fetch(cfg.appsScriptUrl, {
               method: 'POST',
@@ -422,16 +441,16 @@ export async function generatePatientPins(params: {
     console.warn('Generate PIN via server error, fallback local generation:', err);
   }
 
-  // Fallback lokal
+  // Fallback lokal (CSPRNG Web Crypto)
   const num = Math.min(Math.max(1, params.count || 1), 50);
   const current = loadLocalPatientPins();
   const existingSet = new Set(current.map(p => p.pin));
   const newPins: PatientPinToken[] = [];
 
   for (let i = 0; i < num; i++) {
-    let pinCode = Math.floor(100000 + Math.random() * 900000).toString();
+    let pinCode = generateSecure6DigitPin();
     while (existingSet.has(pinCode)) {
-      pinCode = Math.floor(100000 + Math.random() * 900000).toString();
+      pinCode = generateSecure6DigitPin();
     }
     existingSet.add(pinCode);
     newPins.push({
@@ -662,7 +681,7 @@ export async function fetchServerConfig(): Promise<AppConfig | null> {
         const current = loadAppConfig();
         const updated: AppConfig = {
           ...current,
-          appsScriptUrl: (typeof data.appsScriptUrl === 'string' && data.appsScriptUrl) ? data.appsScriptUrl : current.appsScriptUrl,
+          hasConfiguredUrl: Boolean(data.hasConfiguredUrl || current.appsScriptUrl),
           hospitalName: data.hospitalName || current.hospitalName,
           hospitalSubTitle: data.hospitalSubTitle || current.hospitalSubTitle,
         };
@@ -788,11 +807,12 @@ export async function sendSurveyToGoogleSheet(
     }
 
     // 3. Kirim via Security Proxy Server (/api/survey/submit)
-    let proxyAttempted = false;
     let proxySucceeded = false;
     let proxyMessage = '';
+    let proxyRejected = false;
 
     try {
+      const safeScriptUrl = isValidAppsScriptWebAppUrl(scriptUrl?.trim() || '') ? scriptUrl.trim() : '';
       const proxyRes = await fetch('/api/survey/submit', {
         method: 'POST',
         headers: {
@@ -801,20 +821,28 @@ export async function sendSurveyToGoogleSheet(
         body: JSON.stringify({
           ...sanitizedSubmission,
           action: 'submit_survey',
-          scriptUrl: scriptUrl?.trim() || '',
+          ...(safeScriptUrl ? { scriptUrl: safeScriptUrl } : {}),
         }),
       });
 
-      proxyAttempted = true;
-      if (proxyRes.ok) {
-        const resJson = await proxyRes.json().catch(() => null);
-        if (resJson && resJson.success) {
-          proxySucceeded = true;
-          proxyMessage = resJson.message || 'Survei kepuasan Anda berhasil dicatat dan diamankan.';
-        }
+      const resJson = await proxyRes.json().catch(() => null);
+      if (proxyRes.ok && resJson && resJson.success) {
+        proxySucceeded = true;
+        proxyMessage = resJson.message || 'Survei kepuasan Anda berhasil dicatat dan diamankan.';
+      } else if (proxyRes.status >= 400 && proxyRes.status < 500) {
+        proxyRejected = true;
+        proxyMessage = resJson?.error || resJson?.message || 'Pengiriman survei ditolak oleh validasi keamanan server.';
       }
     } catch {
       // Proxy server tidak tersedia (misal di static CDN tanpa backend Node)
+    }
+
+    if (proxyRejected) {
+      return {
+        success: false,
+        mode: 'offline_saved',
+        message: proxyMessage,
+      };
     }
 
     // Jika proxy berhasil mengirim, SELESAI. JANGAN mengirim lagi via direct fetch!
@@ -836,7 +864,8 @@ export async function sendSurveyToGoogleSheet(
     }
 
     // 4. Fallback HANYA jika server backend sama sekali mati/tidak terjangkau (misal static PWA murni)
-    if (!scriptUrl || scriptUrl.trim() === '') {
+    const cleanUrl = scriptUrl?.trim() || '';
+    if (!cleanUrl || !isValidAppsScriptWebAppUrl(cleanUrl)) {
       const localItem: SurveySubmission = {
         ...sanitizedSubmission,
         status: 'pending',
@@ -852,7 +881,6 @@ export async function sendSurveyToGoogleSheet(
     }
 
     try {
-      const cleanUrl = scriptUrl.trim();
       await fetch(cleanUrl, {
         method: 'POST',
         mode: 'no-cors',
@@ -921,11 +949,11 @@ export async function testAppsScriptConnection(
         '⚠️ URL ini adalah link Google Spreadsheet, BUKAN link Web App Apps Script. Buka menu Extensions > Apps Script > Deploy > New deployment (pilih Web App, Who has access: Anyone) dan salin URL yang berakhiran /exec.',
     };
   }
-  if (!cleanUrl.startsWith('https://script.google.com/macros/s/')) {
+  if (!isValidAppsScriptWebAppUrl(cleanUrl)) {
     return {
       success: false,
       message:
-        '⚠️ Format URL tidak valid. Pastikan dimulai dengan https://script.google.com/macros/s/... dan berakhiran /exec.',
+        '⚠️ Format URL tidak valid. Hanya link Web App resmi https://script.google.com/macros/s/.../exec yang diizinkan.',
     };
   }
 
@@ -1067,15 +1095,15 @@ export function exportToCSV(submissions: SurveySubmission[]): void {
       : Object.entries(s.answers || {}).map(([k, v]) => `${k}: ${v}`).join(' | ');
 
     return [
-      `"${s.id}"`,
-      `"${s.tanggalSurvei}"`,
-      `"${s.jamSurvei}"`,
-      `"${s.namaPasien || '(Anonim)'}"`,
-      `"${s.jenisKelamin}"`,
-      `"${s.pendidikan}"`,
-      `"${s.usia}"`,
-      `"${s.pekerjaan}"`,
-      `"${s.jenisLayanan}"`,
+      sanitizeCsvCell(s.id),
+      sanitizeCsvCell(s.tanggalSurvei),
+      sanitizeCsvCell(s.jamSurvei),
+      sanitizeCsvCell(s.namaPasien || '(Anonim)'),
+      sanitizeCsvCell(s.jenisKelamin),
+      sanitizeCsvCell(s.pendidikan),
+      sanitizeCsvCell(s.usia),
+      sanitizeCsvCell(s.pekerjaan),
+      sanitizeCsvCell(s.jenisLayanan),
       q1,
       q2,
       q3,
@@ -1087,10 +1115,10 @@ export function exportToCSV(submissions: SurveySubmission[]): void {
       q9,
       s.averageScore,
       s.ikmScore,
-      `"${s.mutuLayanan}"`,
-      `"${(s.saran || '').replace(/"/g, '""')}"`,
-      `"${rincianText.replace(/"/g, '""')}"`,
-      `"${s.status}"`,
+      sanitizeCsvCell(s.mutuLayanan),
+      sanitizeCsvCell(s.saran || ''),
+      sanitizeCsvCell(rincianText),
+      sanitizeCsvCell(s.status),
     ];
   });
 

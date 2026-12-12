@@ -60,34 +60,9 @@ export default function App() {
         console.warn('Gagal membaca parameter pin:', err);
       }
 
-      // 2. Deteksi Tautan Aktivasi Cepat Google Apps Script jika ada parameter ?scriptUrl=
-      try {
-        const params = new URLSearchParams(window.location.search);
-        const paramUrl = params.get('scriptUrl') || params.get('url');
-        if (paramUrl && paramUrl.startsWith('https://script.google.com')) {
-          const cleanParamUrl = paramUrl.trim();
-          const currentConfig = loadAppConfig();
-          const updated: AppConfig = { ...currentConfig, appsScriptUrl: cleanParamUrl };
-          if (isMounted) {
-            setConfig(updated);
-            saveAppConfig(updated);
-            setToast({ type: 'success', msg: '✓ URL Google Apps Script otomatis terhubung!' });
-          }
-          // Simpan permanen ke server
-          fetch('/api/admin/config', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ appsScriptUrl: cleanParamUrl, pin: '1987' }),
-          }).catch(() => {});
-          return;
-        }
-      } catch (err) {
-        console.warn('Gagal membaca parameter tautan:', err);
-      }
-
-      // 3. Ambil konfigurasi global yang tersimpan di server jika ada
+      // 2. Ambil konfigurasi global yang tersimpan di server jika ada
       const serverConfig = await fetchServerConfig();
-      if (isMounted && serverConfig && serverConfig.appsScriptUrl) {
+      if (isMounted && serverConfig) {
         setConfig(serverConfig);
       }
     };
@@ -115,10 +90,10 @@ export default function App() {
 
   // Otomatis sinkronisasi antrean saat koneksi online pulih
   useEffect(() => {
-    if (isOnline && pendingCount > 0 && config.appsScriptUrl) {
+    if (isOnline && pendingCount > 0 && (config.hasConfiguredUrl || config.appsScriptUrl)) {
       handleSyncQueue();
     }
-  }, [isOnline, pendingCount, config.appsScriptUrl]);
+  }, [isOnline, pendingCount, config.hasConfiguredUrl, config.appsScriptUrl]);
 
   const showToast = (type: 'success' | 'error', msg: string) => {
     setToast({ type, msg });
@@ -126,7 +101,7 @@ export default function App() {
   };
 
   const handleSyncQueue = async () => {
-    if (!config.appsScriptUrl || config.appsScriptUrl.trim() === '') {
+    if (!config.hasConfiguredUrl && (!config.appsScriptUrl || config.appsScriptUrl.trim() === '')) {
       return;
     }
 

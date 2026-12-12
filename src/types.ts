@@ -112,6 +112,7 @@ export interface PatientPinToken {
 
 export interface AppConfig {
   appsScriptUrl: string;
+  hasConfiguredUrl?: boolean;
   hospitalName: string;
   hospitalSubTitle: string;
   kioskMode: boolean;

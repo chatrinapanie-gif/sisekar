@@ -96,38 +96,19 @@
 
         <!-- Form Login -->
         <form id="login-form" onsubmit="handleLogin(event)" class="space-y-4">
-          
-          <!-- Field: Username -->
-          <div class="space-y-1.5">
-            <label for="username" class="block text-xs font-bold text-slate-300 uppercase tracking-wider">
-              Nama Pengguna
-            </label>
-            <div class="relative">
-              <input 
-                type="text" 
-                id="username" 
-                name="username"
-                required
-                autocomplete="username"
-                placeholder="Masukkan username admin..."
-                class="w-full px-4 py-3 rounded-2xl bg-slate-900/80 border border-slate-700 text-slate-100 placeholder:text-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition shadow-inner font-medium"
-              />
-              <span class="absolute right-3.5 top-3.5 text-slate-500 text-sm">👤</span>
-            </div>
-          </div>
 
-          <!-- Field: Password -->
+          <!-- Field: PIN Petugas -->
           <div class="space-y-1.5">
             <div class="flex items-center justify-between">
               <label for="password" class="block text-xs font-bold text-slate-300 uppercase tracking-wider">
-                Kata Sandi / PIN
+                PIN Keamanan Petugas
               </label>
               <button 
                 type="button" 
                 onclick="togglePasswordVisibility()" 
                 class="text-[11px] text-blue-400 hover:text-blue-300 font-semibold transition"
               >
-                <span id="toggle-pwd-text">Lihat Sandi</span>
+                <span id="toggle-pwd-text">Lihat PIN</span>
               </button>
             </div>
             <div class="relative">
@@ -136,6 +117,8 @@
                 id="password" 
                 name="password"
                 required
+                minlength="4"
+                maxlength="32"
                 autocomplete="current-password"
                 placeholder="••••••••"
                 class="w-full px-4 py-3 rounded-2xl bg-slate-900/80 border border-slate-700 text-slate-100 placeholder:text-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition shadow-inner font-medium tracking-wider"
@@ -144,17 +127,8 @@
             </div>
           </div>
 
-          <!-- Remember Me Checkbox -->
-          <div class="flex items-center justify-between pt-1">
-            <label class="flex items-center gap-2 cursor-pointer text-xs text-slate-300 font-medium">
-              <input 
-                type="checkbox" 
-                id="remember-me" 
-                checked 
-                class="w-4 h-4 rounded-md bg-slate-900 border-slate-700 text-blue-600 focus:ring-blue-500 cursor-pointer"
-              />
-              <span>Ingat sesi di perangkat ini</span>
-            </label>
+          <div class="text-[11px] text-slate-400">
+            <span>Token sesi hanya disimpan di memori sesi aktif dan otomatis kedaluwarsa dalam 30 menit.</span>
           </div>
 
           <!-- Submit Button -->
@@ -181,7 +155,7 @@
       <!-- Quick Hint / Footer Notice -->
       <div class="mt-6 text-center text-slate-500 text-xs space-y-1">
         <p>Akses ini hanya diperuntukkan bagi Pimpinan & Manajemen RSUD Aeramo.</p>
-        <p class="text-[11px] text-slate-600">Terhubung secara aman dengan Google Apps Script & Cloudflare</p>
+        <p class="text-[11px] text-slate-600">Dilindungi autentikasi server terenkripsi &amp; pembatasan percobaan login</p>
       </div>
 
     </div>
@@ -189,35 +163,27 @@
 
   <!-- FOOTER -->
   <footer class="w-full max-w-6xl mx-auto px-6 py-4 text-center text-xs text-slate-500 border-t border-slate-800/80 z-10">
-    <p>© 2025 RSUD Aeramo - Pemerintah Kabupaten Nagekeo</p>
+    <p>© 2026 RSUD Aeramo - Pemerintah Kabupaten Nagekeo</p>
   </footer>
 
-  <!-- SCRIPT LOGIC (Ubah konfigurasi Anda di sini) -->
+  <!-- SCRIPT LOGIC (Autentikasi Server-Side Tanpa Kredensial Tertanam) -->
   <script>
-    // =========================================================================
-    // KONFIGURASI ADMIN RSUD AERAMO (Silakan ubah sesuai kebutuhan Anda)
-    // =========================================================================
-    const ADMIN_CONFIG = {
-      // 1. Masukkan URL Web App Google Apps Script Anda di sini (yang berakhiran /exec):
-      dashboardUrl: "https://script.google.com/macros/s/AKfycbwYOUR_APP_SCRIPT_ID/exec",
+    const APPS_SCRIPT_REGEX = /^https:\/\/script\.google\.com\/macros\/(?:u\/\d+\/)?s\/[A-Za-z0-9_-]{10,220}\/exec$/;
+    let adminBearerToken = null;
+    let requiresInitialSetup = false;
 
-      // 2. Kredensial Login yang Diinginkan:
-      validUsername: "admin",
-      validPassword: "rsudaeramo2025", // Ganti dengan kata sandi/PIN pilihan Anda
-
-      // 3. Cara Buka Dashboard:
-      // 'redirect' = Mengalihkan tab saat ini ke dashboard
-      // 'newtab'   = Membuka tab baru
-      openMode: "redirect"
-    };
-    // =========================================================================
-
-    // Cek apakah sudah pernah login dan mengingat sesi
-    window.addEventListener('DOMContentLoaded', () => {
-      const savedSession = localStorage.getItem('rsud_admin_auth');
-      if (savedSession === 'authenticated') {
-        autoLoginNotify();
-      }
+    window.addEventListener('DOMContentLoaded', async () => {
+      try {
+        const res = await fetch('/api/admin/status');
+        if (res.ok) {
+          const status = await res.json();
+          requiresInitialSetup = Boolean(status && status.requiresSetup);
+          if (requiresInitialSetup) {
+            const btnText = document.getElementById('btn-text');
+            if (btnText) btnText.textContent = 'Aktifkan PIN & Masuk';
+          }
+        }
+      } catch {}
     });
 
     function togglePasswordVisibility() {
@@ -225,82 +191,107 @@
       const toggleText = document.getElementById('toggle-pwd-text');
       if (pwdInput.type === 'password') {
         pwdInput.type = 'text';
-        toggleText.innerText = 'Sembunyikan';
+        toggleText.textContent = 'Sembunyikan';
       } else {
         pwdInput.type = 'password';
-        toggleText.innerText = 'Lihat Sandi';
+        toggleText.textContent = 'Lihat Sandi';
       }
     }
 
-    function handleLogin(event) {
-      event.preventDefault();
-      
-      const usernameInput = document.getElementById('username').value.trim();
-      const passwordInput = document.getElementById('password').value;
-      const rememberMe = document.getElementById('remember-me').checked;
-
+    function showError(msg) {
       const errorAlert = document.getElementById('error-alert');
       const errorMessage = document.getElementById('error-message');
       const loginCard = document.getElementById('login-card');
+      errorMessage.textContent = msg;
+      errorAlert.classList.remove('hidden');
 
+      loginCard.classList.remove('animate-shake');
+      void loginCard.offsetWidth;
+      loginCard.classList.add('animate-shake');
+
+      document.getElementById('password').value = '';
+      document.getElementById('password').focus();
+    }
+
+    async function handleLogin(event) {
+      event.preventDefault();
+
+      const passwordInput = document.getElementById('password').value.trim();
+      const errorAlert = document.getElementById('error-alert');
       const btnSubmit = document.getElementById('btn-submit');
       const btnText = document.getElementById('btn-text');
       const btnIcon = document.getElementById('btn-icon');
       const btnSpinner = document.getElementById('btn-spinner');
 
-      // Validasi Username & Password
-      if (usernameInput === ADMIN_CONFIG.validUsername && passwordInput === ADMIN_CONFIG.validPassword) {
-        // Sukses Login!
-        errorAlert.classList.add('hidden');
+      if (!passwordInput) {
+        showError('Silakan masukkan PIN keamanan petugas.');
+        return;
+      }
 
-        // Indikator Loading
-        btnSubmit.disabled = true;
-        btnText.innerText = 'Mengalihkan ke Dashboard...';
-        btnIcon.classList.add('hidden');
-        btnSpinner.classList.remove('hidden');
+      btnSubmit.disabled = true;
+      btnIcon.classList.add('hidden');
+      btnSpinner.classList.remove('hidden');
+      btnText.textContent = 'Memverifikasi Keamanan...';
+
+      try {
+        const endpoint = requiresInitialSetup ? '/api/admin/setup' : '/api/admin/verify';
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin: passwordInput }),
+        });
+
+        const data = await res.json().catch(() => ({}));
+
+        if (res.status === 403 && data && data.requiresSetup) {
+          requiresInitialSetup = true;
+          btnSubmit.disabled = false;
+          btnIcon.classList.remove('hidden');
+          btnSpinner.classList.add('hidden');
+          btnText.textContent = 'Aktifkan PIN & Masuk';
+          showError(data.error || 'Silakan buat PIN petugas pertama kali.');
+          return;
+        }
+
+        if (!res.ok || !data.success || !data.token) {
+          btnSubmit.disabled = false;
+          btnIcon.classList.remove('hidden');
+          btnSpinner.classList.add('hidden');
+          btnText.textContent = requiresInitialSetup ? 'Aktifkan PIN & Masuk' : 'Masuk ke Dashboard';
+          showError(data.error || 'PIN keamanan tidak valid.');
+          return;
+        }
+
+        adminBearerToken = data.token;
+        errorAlert.classList.add('hidden');
+        btnText.textContent = 'Mengambil Konfigurasi Aman...';
+
+        const cfgRes = await fetch('/api/admin/config', {
+          headers: { Authorization: 'Bearer ' + adminBearerToken },
+        });
+        const cfg = await cfgRes.json().catch(() => ({}));
+        const targetUrl = typeof cfg.appsScriptUrl === 'string' ? cfg.appsScriptUrl.trim() : '';
+
+        btnSpinner.classList.add('hidden');
         btnSubmit.classList.remove('bg-blue-600', 'hover:bg-blue-500');
         btnSubmit.classList.add('bg-emerald-600');
 
-        if (rememberMe) {
-          localStorage.setItem('rsud_admin_auth', 'authenticated');
+        if (targetUrl && APPS_SCRIPT_REGEX.test(targetUrl)) {
+          btnText.textContent = 'Mengalihkan ke Dashboard...';
+          setTimeout(() => {
+            window.location.assign(targetUrl);
+          }, 500);
+        } else {
+          btnText.textContent = 'Autentikasi Berhasil (URL Dashboard Belum Diset)';
+          btnSubmit.disabled = false;
         }
-
-        setTimeout(() => {
-          if (ADMIN_CONFIG.openMode === 'newtab') {
-            window.open(ADMIN_CONFIG.dashboardUrl, '_blank');
-            btnText.innerText = 'Berhasil Masuk';
-          } else {
-            window.location.href = ADMIN_CONFIG.dashboardUrl;
-          }
-        }, 600);
-
-      } else {
-        // Gagal Login!
-        errorMessage.innerText = 'Nama pengguna atau kata sandi tidak sesuai. Silakan coba kembali.';
-        errorAlert.classList.remove('hidden');
-        
-        // Efek Shake pada Kartu Login
-        loginCard.classList.remove('animate-shake');
-        void loginCard.offsetWidth; // Trigger reflow
-        loginCard.classList.add('animate-shake');
-
-        document.getElementById('password').value = '';
-        document.getElementById('password').focus();
+      } catch {
+        btnSubmit.disabled = false;
+        btnIcon.classList.remove('hidden');
+        btnSpinner.classList.add('hidden');
+        btnText.textContent = 'Masuk ke Dashboard';
+        showError('Gagal terhubung ke server autentikasi.');
       }
-    }
-
-    function autoLoginNotify() {
-      // Tombol auto-redirect jika sesi tersimpan
-      const card = document.getElementById('login-card');
-      const banner = document.createElement('div');
-      banner.className = "mb-4 p-3 rounded-2xl bg-blue-500/10 border border-blue-500/30 text-blue-300 text-xs flex items-center justify-between";
-      banner.innerHTML = `
-        <span>Sesi login Anda sebelumnya masih aktif.</span>
-        <button onclick="window.location.href=ADMIN_CONFIG.dashboardUrl" class="px-2.5 py-1 bg-blue-600 text-white rounded-lg font-bold text-[11px] hover:bg-blue-500">
-          Buka Langsung
-        </button>
-      `;
-      card.insertBefore(banner, card.firstChild);
     }
   </script>
 </body>

@@ -877,13 +877,23 @@ export async function sendSurveyToGoogleSheet(
         }),
       });
 
-      const resJson = await proxyRes.json().catch(() => null);
+      const contentType = proxyRes.headers.get('content-type') || '';
+      const resJson = contentType.includes('application/json')
+        ? await proxyRes.json().catch(() => null)
+        : null;
       if (proxyRes.ok && resJson && resJson.success) {
         proxySucceeded = true;
         proxyMessage = resJson.message || 'Survei kepuasan Anda berhasil dicatat dan diamankan.';
-      } else if (proxyRes.status >= 400 && proxyRes.status < 500) {
+      } else if (
+        proxyRes.status >= 400 &&
+        proxyRes.status < 500 &&
+        proxyRes.status !== 404 &&
+        proxyRes.status !== 405 &&
+        resJson &&
+        (resJson.error || resJson.message)
+      ) {
         proxyRejected = true;
-        proxyMessage = resJson?.error || resJson?.message || 'Pengiriman survei ditolak oleh validasi keamanan server.';
+        proxyMessage = resJson.error || resJson.message || 'Pengiriman survei ditolak oleh validasi keamanan server.';
       }
     } catch {
       // Proxy server tidak tersedia (misal di static CDN tanpa backend Node)
@@ -915,7 +925,7 @@ export async function sendSurveyToGoogleSheet(
       };
     }
 
-    // 4. Fallback HANYA jika server backend sama sekali mati/tidak terjangkau (misal static PWA murni)
+    // 4. Fallback HANYA jika server backend tidak tersedia (misal static hosting Cloudflare Pages / PWA)
     const cleanUrl = scriptUrl?.trim() || '';
     if (!cleanUrl || !isValidAppsScriptWebAppUrl(cleanUrl)) {
       const localItem: SurveySubmission = {
@@ -932,18 +942,60 @@ export async function sendSurveyToGoogleSheet(
       };
     }
 
+    const directPayload = JSON.stringify({
+      ...sanitizedSubmission,
+      action: 'submit_survey',
+    });
+
     try {
-      await fetch(cleanUrl, {
-        method: 'POST',
-        mode: 'no-cors',
-        headers: {
-          'Content-Type': 'text/plain;charset=utf-8',
-        },
-        body: JSON.stringify({
-          ...sanitizedSubmission,
-          action: 'submit_survey',
-        }),
-      });
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 18000);
+      let directHandled = false;
+
+      try {
+        const directRes = await fetch(cleanUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'text/plain;charset=utf-8',
+          },
+          body: directPayload,
+          redirect: 'follow',
+          signal: controller.signal,
+        });
+
+        const rawText = await directRes.text();
+        let directJson: any = null;
+        try {
+          directJson = JSON.parse(rawText);
+        } catch {
+          // Non-JSON response
+        }
+
+        if (directJson && (directJson.status === 'error' || directJson.status === 'ignored' || directJson.success === false)) {
+          return {
+            success: false,
+            mode: 'offline_saved',
+            message: directJson.message || 'Google Apps Script menolak atau tidak dapat menyimpan data survei.',
+          };
+        }
+
+        if (directRes.ok && directJson && (directJson.status === 'success' || directJson.success === true)) {
+          directHandled = true;
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+
+      if (!directHandled) {
+        await fetch(cleanUrl, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: {
+            'Content-Type': 'text/plain;charset=utf-8',
+          },
+          body: directPayload,
+        });
+      }
 
       const syncedItem: SurveySubmission = {
         ...sanitizedSubmission,

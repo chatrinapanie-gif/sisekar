@@ -433,8 +433,17 @@ export const SurveyForm: React.FC<SurveyFormProps> = ({
 
     const effectivePatientPin = submission.patientPin;
 
-    // KONSUMSI PIN LOKAL: Tandai PIN sebagai terpakai di memori lokal perangkat & database server
-    // (TIDAK mengirim HTTP POST terpisah ke Apps Script untuk mencegah entri ganda ke Google Sheet)
+    // Kirim survei tepat SATU KALI ke Google Sheet (Apps Script akan sekaligus menonaktifkan PIN pada baris survei tersebut)
+    const res = await sendSurveyToGoogleSheet(submission, config.appsScriptUrl);
+
+    if (!res.success) {
+      setIsSubmitting(false);
+      isSubmittingRef.current = false;
+      setValidationError(res.message || 'Gagal menyimpan survei ke Google Sheet. Silakan periksa kembali PIN atau koneksi Anda.');
+      return;
+    }
+
+    // KONSUMSI PIN LOKAL setelah pengiriman berhasil / tersimpan di antrean offline
     if (effectivePatientPin) {
       await consumePatientPin({
         pin: effectivePatientPin,
@@ -444,9 +453,6 @@ export const SurveyForm: React.FC<SurveyFormProps> = ({
         ikmScore: submission.ikmScore,
       });
     }
-
-    // Kirim survei tepat SATU KALI ke Google Sheet (Apps Script akan sekaligus menonaktifkan PIN pada baris survei tersebut)
-    const res = await sendSurveyToGoogleSheet(submission, config.appsScriptUrl);
 
     // Kunci aplikasi secara permanen (One-Time Access Lock) agar tidak bisa diisi ulang
     saveOneTimeLock(submission);

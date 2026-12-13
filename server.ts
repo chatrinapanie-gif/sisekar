@@ -968,7 +968,14 @@ app.post('/api/survey/submit', async (req: Request, res: Response) => {
             error: 'PIN akses ini sudah pernah digunakan sebelumnya.',
           });
         }
+      }
+    }
 
+    const markPinAsUsedLocally = () => {
+      if (!usedPin) return;
+      const existing = loadPatientPins();
+      const idx = existing.findIndex(p => p.pin === usedPin);
+      if (idx !== -1) {
         existing[idx].status = 'used';
         existing[idx].usedAt = existing[idx].usedAt || new Date().toISOString();
         existing[idx].usedBy = {
@@ -977,7 +984,6 @@ app.post('/api/survey/submit', async (req: Request, res: Response) => {
           jenisLayanan: sanitizedSubmission.jenisLayanan || 'Pelayanan RSUD Aeramo',
           ikmScore: typeof sanitizedSubmission.ikmScore === 'number' ? sanitizedSubmission.ikmScore : undefined,
         };
-        savePatientPins(existing);
       } else {
         existing.unshift({
           id: 'pin_' + usedPin,
@@ -993,19 +999,14 @@ app.post('/api/survey/submit', async (req: Request, res: Response) => {
           },
           label: 'PIN Digunakan',
         });
-        savePatientPins(existing);
       }
-    }
-
-    if (subId) recentServerSubmissions.set(subId, now);
-    recentServerSubmissions.set(submissionFingerprint, now);
-
-    for (const [k, t] of recentServerSubmissions.entries()) {
-      if (now - t > 120000) recentServerSubmissions.delete(k);
-    }
-    pruneMapIfNeeded(recentServerSubmissions, 2000);
+      savePatientPins(existing);
+    };
 
     if (!targetUrl) {
+      markPinAsUsedLocally();
+      if (subId) recentServerSubmissions.set(subId, now);
+      recentServerSubmissions.set(submissionFingerprint, now);
       return res.json({
         success: true,
         mode: 'offline_saved',
@@ -1025,25 +1026,43 @@ app.post('/api/survey/submit', async (req: Request, res: Response) => {
         body: JSON.stringify(sanitizedSubmission),
         redirect: 'follow',
       },
-      12000
+      18000
     );
 
     const appsScriptData = await appsScriptRes.json().catch(() => null);
 
-    if (appsScriptData && appsScriptData.status === 'error') {
-      console.error('[Security Proxy] Apps Script returned error:', appsScriptData.message);
-      return res.status(500).json({
+    if (
+      !appsScriptRes.ok ||
+      !appsScriptData ||
+      appsScriptData.status === 'error' ||
+      appsScriptData.status === 'ignored' ||
+      appsScriptData.success === false
+    ) {
+      const errMsg =
+        (appsScriptData && appsScriptData.message) ||
+        `Google Apps Script merespons status ${appsScriptRes.status}`;
+      console.error('[Security Proxy] Apps Script did not save submission:', errMsg);
+      return res.status(502).json({
         success: false,
-        error: appsScriptData.message,
-        message: 'Google Apps Script melaporkan kendala: ' + appsScriptData.message,
+        error: errMsg,
+        message: 'Google Apps Script melaporkan kendala: ' + errMsg,
       });
     }
+
+    markPinAsUsedLocally();
+    if (subId) recentServerSubmissions.set(subId, now);
+    recentServerSubmissions.set(submissionFingerprint, now);
+
+    for (const [k, t] of recentServerSubmissions.entries()) {
+      if (now - t > 120000) recentServerSubmissions.delete(k);
+    }
+    pruneMapIfNeeded(recentServerSubmissions, 2000);
 
     return res.json({
       success: true,
       mode: 'online',
-      message: (appsScriptData && appsScriptData.message) || 'Terima kasih! Survei kepuasan Anda berhasil diverifikasi dan dicatat ke Google Sheets RSUD Aeramo.',
-      surveyId: (appsScriptData && appsScriptData.surveyId) || sanitizedSubmission.id,
+      message: appsScriptData.message || 'Terima kasih! Survei kepuasan Anda berhasil diverifikasi dan dicatat ke Google Sheets RSUD Aeramo.',
+      surveyId: appsScriptData.surveyId || sanitizedSubmission.id,
     });
   } catch (error: any) {
     console.warn('[Security Proxy] Forwarding error to Apps Script:', error?.message);
@@ -1461,6 +1480,14 @@ app.post('/api/patient-pins/consume', (req: Request, res: Response) => {
 
   if (index !== -1) {
     if (existing[index].status !== 'active') {
+      const sameSub =
+        existing[index].status === 'used' &&
+        typeof submissionId === 'string' &&
+        submissionId.trim() !== '' &&
+        existing[index].usedBy?.submissionId === submissionId.trim();
+      if (sameSub) {
+        return res.json({ success: true, message: 'PIN telah ditandai sebagai terpakai.' });
+      }
       return res.status(409).json({ error: 'PIN ini sudah tidak aktif atau telah digunakan sebelumnya.' });
     }
     existing[index] = {

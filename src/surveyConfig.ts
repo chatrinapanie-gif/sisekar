@@ -484,65 +484,90 @@ export const SERVICE_QUESTIONS: Record<ServiceKey, QuestionSection[]> = {
   // 2. POLIKLINIK RAWAT JALAN
   rawat_jalan: [
     {
-      id: 'rj_bagian_1',
-      title: 'Bagian 1 : Pendaftaran dan Ruang Tunggu Poliklinik',
-      description: 'Penilaian alur antrean loket dan kenyamanan ruang tunggu poli',
-      questions: [
-        {
-          id: 'rj_q1_kecepatan_loket',
-          aspek: 'Kecepatan dan Ketepatan Loket Pendaftaran',
-          uraian: 'Bagaimana penilaian Anda terhadap kecepatan dan kejelasan alur pelayanan di loket pendaftaran rawat jalan?',
-          targetPoint: 'q1',
-        },
-        {
-          id: 'rj_q2_kenyamanan_ruang_tunggu',
-          aspek: 'Kenyamanan dan Kebersihan Ruang Tunggu Poli',
-          uraian: 'Bagaimana Anda menilai kebersihan, ketersediaan tempat duduk, dan kenyamanan ruang tunggu poliklinik?',
-          targetPoint: 'q2',
-        },
-      ],
-    },
-    {
-      id: 'rj_bagian_2',
-      title: 'Bagian 2 : Pelayanan Dokter Poliklinik',
-      description: 'Penilaian konsultasi dan pemeriksaan medis di poli spesialis',
-      questions: [
-        {
-          id: 'rj_q3_pelayanan_dokter',
-          aspek: 'Pemeriksaan dan Ketelitian Dokter',
-          uraian: 'Seberapa puas Anda dengan perhatian dan ketelitian dokter spesialis saat memeriksa keluhan Anda?',
-          targetPoint: 'q5',
-        },
-        {
-          id: 'rj_q4_kejelasan_petunjuk',
-          aspek: 'Kejelasan Arahan Pengobatan Lanjutan',
-          uraian: 'Apakah dokter memberikan arahan yang jelas mengenai resep, pantangan, dan jadwal kontrol berikutnya?',
-          targetPoint: 'q6',
-        },
-      ],
-    },
-    {
-      id: 'rj_bagian_3',
-      title: 'Bagian 3 : Fasilitas Poliklinik dan Penanganan Keluhan',
-      description: 'Penilaian fasilitas sarana prasarana serta penanganan keluhan dan pengaduan di rawat jalan',
-      questions: [
-        {
-          id: 'rj_q8_fasilitas_sarana',
-          aspek: 'Aspek Fasilitas Sarana/Prasarana',
-          uraian: 'Menurut Bapak/Ibu, apakah fasilitas, ruang tunggu, dan perlengkapan sarana prasarana yang tersedia di Poliklinik Rawat Jalan ini cukup baik, bersih, dan dapat digunakan dengan baik?',
-          targetPoint: 'q8', // -> Masuk ke Q8 (Fasilitas)
-          options: OPSI_SARANA_PRASARANA,
-        },
-        {
-          id: 'rj_q9_penanganan_keluhan',
-          aspek: 'Aspek Keluhan dan Pengaduan Pelayanan',
-          uraian: 'Menurut Bapak/Ibu, apakah Rumah Sakit menyediakan tempat atau cara untuk menyampaikan keluhan di rawat jalan, dan apakah keluhan tersebut ditanggapi dengan baik?',
-          targetPoint: 'q9', // -> Masuk ke Q9 (Penanganan Keluhan)
-          options: OPSI_PENANGANAN_PENGADUAN,
-        },
-      ],
-    },
-  ],
+    id: 'rj_bagian_1',
+    title: 'Bagian 1 : Pendaftaran dan Prosedur',
+    description: 'Penilaian persyaratan, prosedur, waktu, dan biaya pelayanan',
+    questions: [
+      {
+        id: 'rj_q1_persyaratan',
+        aspek: 'Persyaratan Pelayanan',
+        uraian: 'Bagaimana pendapat Anda tentang kesesuaian persyaratan pelayanan (KTP, kartu BPJS, rujukan, dll.) dengan jenis pelayanan yang Anda terima?',
+        targetPoint: 'q1',
+        options: OPSI_KESESUAIAN,
+      },
+      {
+        id: 'rj_q2_prosedur',
+        aspek: 'Sistem, Mekanisme, dan Prosedur',
+        uraian: 'Bagaimana pendapat Anda tentang kemudahan alur dan prosedur pelayanan di loket pendaftaran hingga poliklinik?',
+        targetPoint: 'q2',
+        options: OPSI_KEJELASAN,
+      },
+      {
+        id: 'rj_q3_waktu',
+        aspek: 'Waktu Penyelesaian',
+        uraian: 'Bagaimana pendapat Anda tentang kecepatan pelayanan, mulai dari pendaftaran, menunggu, sampai selesai pemeriksaan?',
+        targetPoint: 'q3',
+        options: OPSI_KECEPATAN,
+      },
+      {
+        id: 'rj_q4_biaya',
+        aspek: 'Biaya/Tarif',
+        uraian: 'Bagaimana pendapat Anda tentang kewajaran biaya/tarif pelayanan, dan apakah sesuai dengan yang diinformasikan? (Pilih "Gratis" bila ditanggung penuh BPJS/jaminan.)',
+        targetPoint: 'q4',
+        options: OPSI_BIAYA_TARIF,
+      },
+    ],
+  },
+  {
+    id: 'rj_bagian_2',
+    title: 'Bagian 2 : Pelayanan Dokter dan Petugas',
+    description: 'Penilaian hasil layanan, kompetensi, dan perilaku petugas',
+    questions: [
+      {
+        id: 'rj_q5_produk',
+        aspek: 'Produk Spesifikasi Jenis Pelayanan',
+        uraian: 'Bagaimana pendapat Anda tentang kesesuaian hasil pelayanan (pemeriksaan, arahan pengobatan, resep, jadwal kontrol) dengan yang dijanjikan atau diharapkan?',
+        targetPoint: 'q5',
+        options: OPSI_KUALITAS_BAIK,
+      },
+      {
+        id: 'rj_q6_kompetensi',
+        aspek: 'Kompetensi Pelaksana',
+        uraian: 'Bagaimana pendapat Anda tentang kemampuan dan ketelitian dokter serta petugas dalam memeriksa dan melayani Anda?',
+        targetPoint: 'q6',
+        options: OPSI_KUALITAS_BAIK,
+      },
+      {
+        id: 'rj_q7_perilaku',
+        aspek: 'Perilaku Pelaksana',
+        uraian: 'Bagaimana pendapat Anda tentang kesopanan dan keramahan dokter dan petugas dalam memberikan pelayanan?',
+        targetPoint: 'q7',
+        options: OPSI_KESOPANAN_KERAMAHAN,
+      },
+    ],
+  },
+  {
+    id: 'rj_bagian_3',
+    title: 'Bagian 3 : Pengaduan dan Fasilitas',
+    description: 'Penilaian penanganan pengaduan serta sarana prasarana',
+    questions: [
+      {
+        id: 'rj_q8_pengaduan',
+        aspek: 'Penanganan Pengaduan, Saran, dan Masukan',
+        uraian: 'Bagaimana pendapat Anda tentang ketersediaan sarana pengaduan di rawat jalan dan tindak lanjut atas keluhan/saran yang masuk?',
+        targetPoint: 'q8',
+        options: OPSI_PENANGANAN_PENGADUAN,
+      },
+      {
+        id: 'rj_q9_sarana',
+        aspek: 'Sarana dan Prasarana',
+        uraian: 'Bagaimana pendapat Anda tentang kebersihan, kenyamanan, dan kelengkapan sarana prasarana (ruang tunggu, tempat duduk, toilet, papan petunjuk)?',
+        targetPoint: 'q9',
+        options: OPSI_SARANA_PRASARANA,
+      },
+    ],
+  },
+];
 
   // 3. INSTALASI GAWAT DARURAT (IGD)
   igd: [

@@ -567,7 +567,7 @@ export const SERVICE_QUESTIONS: Record<ServiceKey, QuestionSection[]> = {
       },
     ],
   },
-];
+],
 
   // 3. INSTALASI GAWAT DARURAT (IGD)
   igd: [
